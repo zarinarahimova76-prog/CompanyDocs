@@ -1,0 +1,15 @@
+
+# демо-пароли
+**/storage/
+*.log
+*.user
+.demo-credentials
+.env
+.idea/
+.vs/
+TestResults/
+bin/
+frontend/dist/
+node_modules/
+obj/
+storage/

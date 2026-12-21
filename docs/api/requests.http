@@ -1,0 +1,142 @@
+### Запросы для VS Code (расширение «REST Client»). Значения переменных замените на свои.
+@host = http://localhost:5080
+@json = application/json
+
+### 1. Вход SuperAdmin (данные из .env)
+# @name loginAdmin
+POST {{host}}/api/auth/login
+Content-Type: {{json}}
+
+{ "email": "admin@companydocs.local", "password": "ПАРОЛЬ_ИЗ_.env" }
+
+###
+@adminToken = {{loginAdmin.response.body.accessToken}}
+
+### 2. Создать компанию (SuperAdmin) — в ответе токен приглашения директора
+# @name createCompany
+POST {{host}}/api/companies
+Authorization: Bearer {{adminToken}}
+Content-Type: {{json}}
+
+{ "name": "ООО Ромашка", "description": "Демо", "directorEmail": "director@romashka.test" }
+
+###
+@directorInvite = {{createCompany.response.body.directorInvitation.token}}
+
+### 3. Директор принимает приглашение
+POST {{host}}/api/auth/accept-invitation
+Content-Type: {{json}}
+
+{ "token": "{{directorInvite}}", "fullName": "Иванов Пётр", "password": "Passw0rd!Demo1" }
+
+### 4. Вход директора
+# @name loginDirector
+POST {{host}}/api/auth/login
+Content-Type: {{json}}
+
+{ "email": "director@romashka.test", "password": "Passw0rd!Demo1" }
+
+###
+@directorToken = {{loginDirector.response.body.accessToken}}
+
+### 5. Отдел
+POST {{host}}/api/departments
+Authorization: Bearer {{directorToken}}
+Content-Type: {{json}}
+
+{ "name": "Финансы", "description": "Бухгалтерия" }
+
+### 6. Пригласить бухгалтера (departmentId из предыдущего ответа)
+POST {{host}}/api/employees/invite
+Authorization: Bearer {{directorToken}}
+Content-Type: {{json}}
+
+{ "email": "accountant@romashka.test", "role": "Accountant", "departmentId": 1 }
+
+### 7. Список сотрудников с фильтрами и пагинацией
+GET {{host}}/api/employees?role=Accountant&sortBy=email&desc=false&page=1&pageSize=20
+Authorization: Bearer {{directorToken}}
+
+### 8. Отправка документа (multipart). Подставьте токен бухгалтера и id получателей
+POST {{host}}/api/documents
+Authorization: Bearer {{directorToken}}
+Content-Type: multipart/form-data; boundary=----cd
+
+------cd
+Content-Disposition: form-data; name="File"; filename="report.pdf"
+Content-Type: application/pdf
+
+< ./report.pdf
+------cd
+Content-Disposition: form-data; name="Title"
+
+Отчёт за квартал
+------cd
+Content-Disposition: form-data; name="Category"
+
+Financial
+------cd
+Content-Disposition: form-data; name="Confidentiality"
+
+Confidential
+------cd
+Content-Disposition: form-data; name="Distribution"
+
+SelectedUsers
+------cd
+Content-Disposition: form-data; name="UserIds"
+
+2
+------cd--
+
+### 9. Полученные / отправленные
+GET {{host}}/api/documents/received?category=Financial&sortBy=title
+Authorization: Bearer {{directorToken}}
+
+###
+GET {{host}}/api/documents/sent
+Authorization: Bearer {{directorToken}}
+
+### 10. Карточка, скачивание, подтверждение, история
+GET {{host}}/api/documents/1
+Authorization: Bearer {{directorToken}}
+
+###
+GET {{host}}/api/documents/1/download
+Authorization: Bearer {{directorToken}}
+
+###
+POST {{host}}/api/documents/1/acknowledge
+Authorization: Bearer {{directorToken}}
+
+###
+GET {{host}}/api/documents/1/history
+Authorization: Bearer {{directorToken}}
+
+### 10а. Сводный журнал действий по вашим документам
+GET {{host}}/api/audit?action=DocumentDownloaded&search=отчёт&page=1&pageSize=20
+Authorization: Bearer {{directorToken}}
+
+### 11. Добавить получателей / отозвать доступ (только отправитель)
+POST {{host}}/api/documents/1/recipients
+Authorization: Bearer {{directorToken}}
+Content-Type: {{json}}
+
+{ "distribution": "SelectedRoles", "roles": ["Accountant"] }
+
+###
+DELETE {{host}}/api/documents/1/recipients/2
+Authorization: Bearer {{directorToken}}
+
+### 12. Комментарий
+POST {{host}}/api/documents/1/comments
+Authorization: Bearer {{directorToken}}
+Content-Type: {{json}}
+
+{ "text": "Принято в работу" }
+
+### 13. Обновление токена и выход
+POST {{host}}/api/auth/refresh
+Content-Type: {{json}}
+
+{ "refreshToken": "ВАШ_REFRESH_ТОКЕН" }

@@ -1,0 +1,81 @@
+name: companydocs
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-companydocs}
+      POSTGRES_USER: ${POSTGRES_USER:-companydocs}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Задайте POSTGRES_PASSWORD в файле .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks: [backend]
+    ports:
+      - "127.0.0.1:${DB_HOST_PORT:-5434}:5432" # для pgAdmin с вашего компьютера; снаружи недоступен
+
+  api:
+    build:
+      context: .
+      dockerfile: src/Api/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      # База адресуется по имени сервиса (db), а не localhost.
+      ConnectionStrings__Default: Host=db;Port=5432;Database=${POSTGRES_DB:-companydocs};Username=${POSTGRES_USER:-companydocs};Password=${POSTGRES_PASSWORD}
+      Jwt__SigningKey: ${JWT_SIGNING_KEY:?Задайте JWT_SIGNING_KEY (не короче 32 символов) в файле .env}
+      Database__MigrateOnStartup: "true"
+      Bootstrap__SuperAdmin__Email: ${BOOTSTRAP_ADMIN_EMAIL:-}
+      Bootstrap__SuperAdmin__Password: ${BOOTSTRAP_ADMIN_PASSWORD:-}
+      Bootstrap__CompanyName: ${BOOTSTRAP_COMPANY_NAME:-CompanyDocs}
+      Swagger__Enabled: ${SWAGGER_ENABLED:-true}
+      # Доверяем X-Forwarded-For только от nginx фронтенда (фиксированный адрес в сети backend): иначе лимит входов общий на всех.
+      ForwardedHeaders__KnownProxies__0: 172.29.77.10
+    volumes:
+      - filestore:/data/storage
+    networks: [backend]
+    ports:
+      - "${API_HOST_PORT:-5080}:8080"
+    healthcheck:
+      # В образе aspnet нет curl; проверяем через bash и /dev/tcp.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && head -n1 <&3 | grep -q ' 200 '"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
+  web:
+    build:
+      context: ./frontend
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      backend:
+        ipv4_address: 172.29.77.10
+    ports:
+      - "${WEB_HOST_PORT:-5090}:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+networks:
+  backend:
+    ipam:
+      config:
+        - subnet: 172.29.77.0/24
+
+volumes:
+  pgdata:
+  filestore:
